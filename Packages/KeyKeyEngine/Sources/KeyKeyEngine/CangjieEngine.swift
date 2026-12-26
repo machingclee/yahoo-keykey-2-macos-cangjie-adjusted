@@ -52,10 +52,11 @@ public final class CangjieEngine {
     }
 
     /// Returns true if the key was consumed by the engine.
-    /// Accepts a–z radical keys and `*` (wildcard for one-or-more unknown radicals).
+    /// Accepts a–z radical keys, and `*` (wildcard for one-or-more unknown radicals)
+    /// only after at least one radical has already been entered.
     @discardableResult
     public func handleKey(_ key: Character) -> Bool {
-        guard Self.radicals[key] != nil || key == "*" else { return false }
+        guard Self.radicals[key] != nil || (key == "*" && !code.isEmpty) else { return false }
         guard code.count < Self.maxRadicals else { return true }
         code.append(key)
         selected = nil
@@ -72,11 +73,11 @@ public final class CangjieEngine {
     /// Characters whose code matches the current radical sequence (supports `*`), then, with
     /// completions on, the characters `code*` matches. Each tier is ordered frequency-first over
     /// the built-in order (see `CandidateOrdering`); with no committed usage the table/rank order
-    /// is preserved unchanged. A code that is only `*` is a literal asterisk, not a search.
-    public var candidates: [String] { code == "*" ? [] : tiers.all }
+    /// is preserved unchanged.
+    public var candidates: [String] { tiers.all }
 
     /// How many leading `candidates` match the code exactly; the rest are completions.
-    public var exactCandidateCount: Int { code == "*" ? 0 : tiers.exactCount }
+    public var exactCandidateCount: Int { tiers.exactCount }
 
     private var tiers: TieredCandidates {
         if let cachedTiers { return cachedTiers }
@@ -163,9 +164,7 @@ public final class CangjieEngine {
 
     @discardableResult
     public func commit() -> String {
-        // A lone `*` is the asterisk character. Enter and Space commit it as `*`, not as the
-        // first character of a search that would match every code.
-        let text = (code == "*" && selected == nil) ? "*" : (selected ?? candidates.first ?? "")
+        let text = selected ?? candidates.first ?? ""
         code = ""
         selected = nil
         cachedTiers = nil

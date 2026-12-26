@@ -108,12 +108,11 @@ final class CangjieEngineTests: XCTestCase {
         XCTAssertEqual(e.composingText, "日")
     }
 
-    func testLoneAsteriskCommitsAsAsterisk() {
+    func testLeadingAsteriskIsIgnored() {
         let e = make()
-        XCTAssertTrue(e.handleKey("*"))
-        XCTAssertEqual(e.composingText, "*")
+        XCTAssertFalse(e.handleKey("*"))
+        XCTAssertEqual(e.composingText, "")
         XCTAssertEqual(e.candidates, [])
-        XCTAssertEqual(e.commit(), "*")
     }
 
     func testWildcardIsConsumedAndShownLiterally() {
@@ -157,8 +156,9 @@ final class CangjieEngineTests: XCTestCase {
 
     func testWildcardCountsTowardMaxLength() {
         let e = make()
-        for _ in 0..<6 { _ = e.handleKey("*") }
-        XCTAssertEqual(e.composingText, "*****")   // capped at 5
+        XCTAssertTrue(e.handleKey("a"))
+        for _ in 0..<5 { XCTAssertTrue(e.handleKey("*")) }
+        XCTAssertEqual(e.composingText, "日****")   // capped at 5
     }
 
     func testWildcardCandidatesRerankedByCharacterRank() {

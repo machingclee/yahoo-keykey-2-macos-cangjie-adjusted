@@ -609,15 +609,6 @@ final class InputController: IMKInputController {
             clearAssociations()
         }
 
-        // `*` is a Cangjie wildcard radical. When idle, let the engine start a wildcard
-        // composition before full-width punctuation would turn it into ＊. Simplex rejects
-        // `*`, so handleKey returns false and it falls through to punctuation below.
-        if event.characters?.first == "*", engine.composingText.isEmpty, engine.handleKey("*") {
-            resetCompositionState()
-            refresh(client)
-            return true
-        }
-
         // Full-width punctuation when idle: no active composition (and not in association mode,
         // already handled above). A mapped ASCII punctuation key inserts its full-width form.
         // Mid-composition keys are left to the engine below.
