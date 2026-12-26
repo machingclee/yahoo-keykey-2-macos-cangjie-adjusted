@@ -48,6 +48,9 @@ final class InputController: IMKInputController {
     // Associated phrases (聯想) offered after committing a single character; empty when not in
     // association mode. Paged with `candidatePage`, shown in the same numbered candidate window.
     private var associations: [String] = []
+    // Interactive 4×10 Chinese punctuation picker (⌥⌘.). Uses `candidatePage` for paging.
+    private var showingPunctuationPicker = false
+    private static let punctuationPageSize = 40
     private static let pageSize = 9
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
@@ -152,12 +155,32 @@ final class InputController: IMKInputController {
             guard let self, let client = self.client() else { return }
             self.turnPage(by: delta, client: client)
         }
+        candidateWindow.onSelectPunctuation = { [weak self] index in
+            guard let self, let client = self.client() else { return }
+            self.insertPunctuation(pageIndex: index, client: client)
+        }
+        candidateWindow.onClickOutside = { [weak self] in
+            guard let self, self.showingPunctuationPicker else { return }
+            self.clearPunctuationPicker()
+        }
     }
 
     // In 倉頡, when the list has more than one page, Left and Right turn the page. The text
     // view delivers those keys here. Every other method, and a one-page 倉頡 list, is left
     // untouched so its own arrow behaviour stays as it was.
     override func didCommand(by selector: Selector!, client sender: Any!) -> Bool {
+        if showingPunctuationPicker, let selector, let client = sender as? IMKTextInput {
+            switch selector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                clearPunctuationPicker(); return true
+            case #selector(NSResponder.pageUp(_:)), #selector(NSResponder.scrollPageUp(_:)):
+                return turnPage(by: -1, client: client)
+            case #selector(NSResponder.pageDown(_:)), #selector(NSResponder.scrollPageDown(_:)):
+                return turnPage(by: 1, client: client)
+            default:
+                return false
+            }
+        }
         guard engine is CangjieEngine, associations.isEmpty,
               let selector, let client = sender as? IMKTextInput else { return false }
         let delta: Int
@@ -175,6 +198,16 @@ final class InputController: IMKInputController {
     // consumed, including at the first and last page, so the caret does not also move.
     @discardableResult
     private func turnPage(by delta: Int, client: IMKTextInput) -> Bool {
+        if showingPunctuationPicker {
+            let count = Punctuation.pickerSymbols.count
+            let size = InputController.punctuationPageSize
+            let lastPage = max(0, (count - 1) / size)
+            let next = candidatePage + delta
+            guard next >= 0, next <= lastPage, next != candidatePage else { return true }
+            candidatePage = next
+            refresh(client)
+            return true
+        }
         if engine is PhraseComposingEngine, associations.isEmpty { return false }
         let count = associations.isEmpty ? engine.candidates.count : associations.count
         guard count > 0 else { return false }
@@ -221,6 +254,7 @@ final class InputController: IMKInputController {
         }
         resetCompositionState()
         associations = []
+        showingPunctuationPicker = false
         candidateWindow.hide()
         syncSmartIndexHold()
         engine = currentModule.makeEngine()
@@ -468,6 +502,7 @@ final class InputController: IMKInputController {
         }
         resetCompositionState()
         associations = []
+        showingPunctuationPicker = false
         candidateWindow.hide()
         currentModule = module
         // Acquire (and lazily build) the shared index when entering Pinyin, BEFORE makeEngine
@@ -482,11 +517,38 @@ final class InputController: IMKInputController {
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else { return false }
 
+        // ⌥⌘. toggles the interactive 4×10 Chinese punctuation picker. Handled BEFORE
+        // `isSystemShortcut` so Command+Option+Period isn't handed back to the host app.
+        if KeyEventPolicy.togglesPunctuationPicker(keyCode: event.keyCode,
+                                                   modifierFlags: event.modifierFlags) {
+            if showingPunctuationPicker {
+                clearPunctuationPicker()
+            } else {
+                if !engine.composingText.isEmpty {
+                    selectFirstCandidateOnScreen()
+                    _ = commitCurrent(to: client)
+                } else if !associations.isEmpty {
+                    clearAssociations()
+                }
+                showingPunctuationPicker = true
+                candidatePage = 0
+                refresh(client)
+            }
+            return true
+        }
+
         // ⌘/⌃ combinations (⌘C copy, ⌘X cut, ⌘V paste, ⌃A …) are app/system shortcuts, never IME
         // input, so hand them straight back to the app. Without this the engine would treat ⌘C's
         // base letter "c" as the radical 金 and swallow the copy (issue #56); it also stops ⌘/⌃
         // with Space/Return/arrows from being eaten by the paging/commit branches below.
         if KeyEventPolicy.isSystemShortcut(event.modifierFlags) { return false }
+
+        // Punctuation picker mode (⌥⌘.): hover + click to select, up/down buttons or Page Up/Down
+        // to turn pages, Esc or ⌥⌘. to close. Any other key closes the picker and types normally.
+        if showingPunctuationPicker {
+            if handlePunctuationPickerKey(event, client: client) { return true }
+            clearPunctuationPicker()
+        }
 
         // 臨時英數 (quick English), classic Yahoo! KeyKey style: Shift + a letter (and no other
         // modifier) emits that English letter directly. Case follows CAPS LOCK, not Shift — Shift
@@ -946,6 +1008,7 @@ final class InputController: IMKInputController {
                 clearAssociations()
             }
         }
+        if showingPunctuationPicker { clearPunctuationPicker() }
         // Every branch above already hides the window for the state it handles, and refresh(_:)
         // only shows it when there are candidates to pick — so .idle really does mean nothing is
         // up. Hide anyway: this is the one place where being wrong strands a panel over another
@@ -1061,7 +1124,53 @@ final class InputController: IMKInputController {
         candidateWindow.hide()
     }
 
+    private func clearPunctuationPicker() {
+        showingPunctuationPicker = false
+        candidatePage = 0
+        candidateWindow.hide()
+    }
+
+    private func insertPunctuation(pageIndex: Int, client: IMKTextInput) {
+        let symbols = Punctuation.pickerSymbols
+        let index = candidatePage * InputController.punctuationPageSize + pageIndex
+        guard index >= 0, index < symbols.count else { return }
+        let symbol = symbols[index]
+        client.insertText(symbol, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+    }
+
+    private func handlePunctuationPickerKey(_ event: NSEvent, client: IMKTextInput) -> Bool {
+        switch event.keyCode {
+        case 53: // Esc
+            clearPunctuationPicker()
+            return true
+        case 116: // Page Up
+            return turnPage(by: -1, client: client)
+        case 121: // Page Down
+            return turnPage(by: 1, client: client)
+        default:
+            return false
+        }
+    }
+
     private func refresh(_ client: IMKTextInput) {
+        if showingPunctuationPicker {
+            let symbols = Punctuation.pickerSymbols
+            let size = InputController.punctuationPageSize
+            let pageCount = max(1, (symbols.count + size - 1) / size)
+            if candidatePage * size >= symbols.count { candidatePage = 0 }
+            let start = candidatePage * size
+            let pageSymbols = Array(symbols[start..<min(start + size, symbols.count)])
+            var caretRect = NSRect.zero
+            client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caretRect)
+            candidateWindow.showPunctuationPicker(
+                pageSymbols,
+                page: candidatePage,
+                pageCount: pageCount,
+                fontSize: CGFloat(Preferences.candidateFontSize),
+                near: caretRect
+            )
+            return
+        }
         let composing = engine.composingText
         let noRange = NSRange(location: NSNotFound, length: NSNotFound)
         let segments = (engine as? SmartZhuyinEngine)?.composingSegments ?? []

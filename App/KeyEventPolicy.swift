@@ -17,6 +17,16 @@ enum KeyEventPolicy {
         !flags.intersection([.command, .control]).isEmpty
     }
 
+    /// Whether this key press toggles the interactive Chinese punctuation picker (⌥⌘.).
+    /// Matched by physical key code (47) so it works on any keyboard layout.
+    static func togglesPunctuationPicker(keyCode: UInt16,
+                                         modifierFlags: NSEvent.ModifierFlags) -> Bool {
+        keyCode == 47
+            && modifierFlags.contains(.option)
+            && modifierFlags.contains(.command)
+            && modifierFlags.intersection([.control, .shift]).isEmpty
+    }
+
     /// Whether this Space press should only CONFIRM the typed strokes instead of paging the
     /// candidate window or committing (issue #61).
     ///

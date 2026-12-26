@@ -36,6 +36,25 @@ public enum Punctuation {
         "|": "｜",   // FULLWIDTH VERTICAL LINE (U+FF5C)
     ]
 
+    /// Traditional-Chinese punctuation and symbols offered by the interactive picker (⌥⌘.),
+    /// ordered most-frequently-used first in 4×10 pages of 40. Includes all unique punctuation
+    /// symbols from the blog's 符號 table (deduplicated; `空` placeholder for full-width space omitted).
+    public static let pickerSymbols: [String] = [
+        // Page 1 (40): everyday + high-priority 「」【】、 + common brackets, quotes & math
+        "，", "。", "、", "「", "」", "【", "】", "？", "！", "：",
+        "；", "…", "—", "『", "』", "（", "）", "《", "》", "〈",
+        "〉", "〔", "〕", "｛", "｝", "［", "］", "‘", "’", "“",
+        "”", "‧", "·", "～", "＿", "－", "＋", "＝", "×", "÷",
+        // Page 2 (40): symbols, arrows + vertical & alternate punctuation
+        "％", "＃", "＆", "＠", "＊", "￥", "＄", "°", "℃", "※",
+        "→", "←", "↑", "↓", "．", "︰", "‥", "｜", "–", "︱",
+        "︳", "╴", "︴", "﹏", "︵", "︶", "︷", "︸", "︹", "︺",
+        "︻", "︼", "︽", "︾", "︿", "﹀", "﹁", "﹂", "﹃", "﹄",
+        // Page 3 (19): small-form punctuation & quote variants
+        "﹐", "﹑", "﹒", "﹔", "﹕", "﹖", "﹗", "﹙", "﹚", "﹛",
+        "﹜", "﹝", "﹞", "〝", "〞", "‵", "′", "'", "\"",
+    ]
+
     /// Returns the Traditional-Chinese full-width punctuation for an ASCII key,
     /// or nil if the key is not a mapped punctuation.
     public static func fullWidth(for key: Character) -> String? {
