@@ -49,6 +49,17 @@ final class YahooCangjieTableTests: XCTestCase {
         XCTAssertEqual(engine.candidates.first, "我")
     }
 
+    // 尸山 (su): 己 must be the first candidate and 已 the second.
+    func testYahooSuOrderPutsJiBeforeYi() throws {
+        guard let v3URL = resourceURL("cangjie-yahoo.txt") else {
+            throw XCTSkip("cangjie-yahoo.txt not present")
+        }
+        let v3 = try CangjieTable(contentsOf: v3URL)
+        let engine = CangjieEngine(table: v3, characterRank: [:], tableVersion: "3")
+        for key in "su" { _ = engine.handleKey(key) }
+        XCTAssertEqual(Array(engine.candidates.prefix(2)), ["己", "已"])
+    }
+
     // The Yahoo table's z-code punctuation loads (was previously dropped by the CJK-only
     // filter): zxcd→「, zxce→」, zxab→，. Confirms both the data and the broadened filter.
     func testYahooZCodePunctuationLoads() throws {

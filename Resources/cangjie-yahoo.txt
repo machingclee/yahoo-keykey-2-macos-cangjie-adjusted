@@ -10232,8 +10232,8 @@ stkr	匿
 stqq	羼
 stt	屏
 stv	展
-su	已
 su	己
+su	已
 suf	熙
 sug	屆
 suhaf	鶌
