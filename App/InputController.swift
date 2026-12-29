@@ -181,7 +181,7 @@ final class InputController: IMKInputController {
                 return false
             }
         }
-        guard engine is CangjieEngine, associations.isEmpty,
+        guard engine is CangjieEngine, associations.isEmpty, cangjieOptionsShown,
               let selector, let client = sender as? IMKTextInput else { return false }
         let delta: Int
         switch selector {
@@ -787,13 +787,18 @@ final class InputController: IMKInputController {
         if !engine.candidates.isEmpty {
             let count = engine.candidates.count
             let lastPage = (count - 1) / InputController.pageSize
+            // The 倉頡 list stays hidden until Space, so arrows must not page a list that is
+            // not on screen. 速成 and 注音 still page as soon as their candidates appear.
+            let cangjieChoicesHeld = engine is CangjieEngine && !cangjieOptionsShown
             // Arrows / Page Up / Page Down page through the candidates; they are consumed even at
             // the first/last page, which they clamp to.
-            switch KeyEventPolicy.pageStep(keyCode: event.keyCode, page: candidatePage,
-                                           lastPage: lastPage) {
-            case .move(let page): candidatePage = page; refresh(client); return true
-            case .atEdge: return true
-            case .notPaging: break
+            if !cangjieChoicesHeld {
+                switch KeyEventPolicy.pageStep(keyCode: event.keyCode, page: candidatePage,
+                                               lastPage: lastPage) {
+                case .move(let page): candidatePage = page; refresh(client); return true
+                case .atEdge: return true
+                case .notPaging: break
+                }
             }
             // 以空白鍵確認字根 (issue #61): 速成 and 倉頡-with-`*` show candidates before the
             // code is finished, so the Space a 倉頡 typist presses out of muscle memory pages the
@@ -1214,7 +1219,11 @@ final class InputController: IMKInputController {
         // Cangjie/Simplex always select by digit, so the numbered candidate window is shown
         // whenever there is something to pick.
         let cands = associations.isEmpty ? engine.candidates : associations
-        if cands.isEmpty { candidateWindow.hide() }
+        // 倉頡 shows nothing while the radicals are still being typed, including a single
+        // match such as 人弓火 → 你. Space opens the list when there are several matches, and
+        // commits immediately when there is one. 速成, 注音, 拼音, and 聯想 are unchanged.
+        let cangjieChoicesHeld = associations.isEmpty && engine is CangjieEngine && !cangjieOptionsShown
+        if cands.isEmpty || cangjieChoicesHeld { candidateWindow.hide() }
         else {
             let size = InputController.pageSize
             let pageCount = (cands.count + size - 1) / size

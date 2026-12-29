@@ -219,7 +219,12 @@ final class CandidateWindow {
         updateChromeColors()
         panel.setContentSize(stack.fittingSize)
         content.layoutSubtreeIfNeeded()
-        content.layer?.cornerRadius = max(1, content.bounds.height / 2)
+        // One match stays a pill. Several matches form a vertical list, so the corner stays
+        // about one row round instead of turning the whole column into a capsule.
+        let radius = pageCandidates.count > 1
+            ? min(16, content.bounds.height / 2)
+            : content.bounds.height / 2
+        content.layer?.cornerRadius = max(1, radius)
         positionPanel(near: caret)
         panel.orderFront(nil)
         updateAccessibility(pageCandidates, page: page, pageCount: pageCount, hints: hints,
@@ -440,8 +445,8 @@ final class CandidateWindow {
     }
 }
 
-// The 倉頡 candidate row: one dark capsule, the current choice in a blue chip, and — when the
-// list has another page — a small up/down pair at the trailing end.
+// The 倉頡 candidate list. One match is a horizontal capsule. Several matches stack in the
+// same dark capsule, with a small up/down pair when another page exists.
 private final class CangjieStrip: NSView {
     // The capsule in the reference is dark on a light page, so the bar stays this colour in
     // either appearance.
@@ -549,11 +554,130 @@ private final class CangjieStrip: NSView {
     }
 
     private func geometry() -> Geometry {
+        if candidates.count > 1 { return verticalGeometry() }
+        return horizontalGeometry()
+    }
+
+    // Several exact matches: one row per character, numbers aligned, the same right-hand air
+    // the horizontal capsule uses so the last glyph is not tight against the rounded end.
+    private func verticalGeometry() -> Geometry {
         let glyphFont = NSFont.systemFont(ofSize: fontSize)
         let numberFont = NSFont.monospacedDigitSystemFont(ofSize: max(11, (fontSize * 0.62).rounded()),
                                                           weight: .regular)
         let hintFont = NSFont.systemFont(ofSize: max(10, (fontSize * 0.55).rounded()))
         let padX: CGFloat = 8
+        let padRight: CGFloat = 14
+        let padY: CGFloat = 8
+        let rowGap: CGFloat = 2
+        let chipX: CGFloat = max(8, (fontSize * 0.45).rounded())
+        let chipY: CGFloat = max(3, (fontSize * 0.16).rounded())
+        let numberGap: CGFloat = max(4, (fontSize * 0.22).rounded())
+        let onChip = NSColor.white
+        let number = NSColor.white.withAlphaComponent(0.45)
+        let glyph = NSColor.white
+        let hintColor = NSColor.white.withAlphaComponent(0.4)
+        let hintOnChip = NSColor.white.withAlphaComponent(0.75)
+
+        struct Measured {
+            var chosen: Bool
+            var num: String
+            var numSize: NSSize
+            var cand: String
+            var glyphSize: NSSize
+            var hint: String?
+            var hintSize: NSSize
+            var innerW: CGFloat
+            var innerH: CGFloat
+        }
+        var measured: [Measured] = []
+        var maxInnerW: CGFloat = 0
+        var textHeight: CGFloat = fontSize
+        for (i, cand) in candidates.enumerated() {
+            let num = "\(i + 1)"
+            let numSize = (num as NSString).size(withAttributes: [.font: numberFont])
+            let glyphSize = (cand as NSString).size(withAttributes: [.font: glyphFont])
+            let hint: String? = {
+                guard i < hints.count, let hint = hints[i], !hint.isEmpty else { return nil }
+                return hint
+            }()
+            let hintSize = hint.map { ($0 as NSString).size(withAttributes: [.font: hintFont]) } ?? .zero
+            let hintExtra: CGFloat = hint == nil ? 0 : numberGap + hintSize.width
+            let innerW = numSize.width + numberGap + glyphSize.width + hintExtra
+            let innerH = max(numSize.height, glyphSize.height, hintSize.height)
+            maxInnerW = max(maxInnerW, innerW)
+            textHeight = max(textHeight, innerH)
+            measured.append(Measured(chosen: i == highlighted, num: num, numSize: numSize,
+                                     cand: cand, glyphSize: glyphSize, hint: hint, hintSize: hintSize,
+                                     innerW: innerW, innerH: innerH))
+        }
+
+        let showsChevrons = pageCount > 1
+        let chevron = max(8, (fontSize * 0.42).rounded())
+        let chevronGap: CGFloat = 1
+        let chevronCol: CGFloat = showsChevrons ? 6 + chevron + 10 : 0
+        let trailing = showsChevrons ? chevronCol : padRight
+        let rowW = chipX + maxInnerW + chipX
+        let width = padX + rowW + trailing
+        let rowH = textHeight + chipY * 2
+        let height = padY + CGFloat(measured.count) * rowH
+            + CGFloat(max(0, measured.count - 1)) * rowGap + padY
+
+        var items: [Item] = []
+        var y = padY
+        for row in measured {
+            let textX = padX + chipX
+            let numColor = row.chosen ? onChip : number
+            let glyphColor = row.chosen ? onChip : glyph
+            var runs = [
+                Run(text: row.num, font: numberFont, color: numColor,
+                    rect: NSRect(x: textX, y: y + (rowH - row.numSize.height) / 2,
+                                 width: row.numSize.width, height: row.numSize.height)),
+                Run(text: row.cand, font: glyphFont, color: glyphColor,
+                    rect: NSRect(x: textX + row.numSize.width + numberGap,
+                                 y: y + (rowH - row.glyphSize.height) / 2,
+                                 width: row.glyphSize.width, height: row.glyphSize.height)),
+            ]
+            if let hint = row.hint {
+                runs.append(Run(text: hint, font: hintFont,
+                                color: row.chosen ? hintOnChip : hintColor,
+                                rect: NSRect(x: textX + row.numSize.width + numberGap
+                                    + row.glyphSize.width + numberGap,
+                                             y: y + (rowH - row.hintSize.height) / 2,
+                                             width: row.hintSize.width, height: row.hintSize.height)))
+            }
+            let bounds = NSRect(x: padX, y: y, width: rowW, height: rowH)
+            items.append(Item(
+                bounds: bounds,
+                chip: row.chosen ? bounds : nil,
+                runs: runs))
+            y += rowH + rowGap
+        }
+
+        var upRect = NSRect.zero
+        var downRect = NSRect.zero
+        if showsChevrons {
+            let colW = chevron + 10
+            let colH = chevron * 2 + chevronGap
+            let colX = width - colW
+            let colY = (height - colH) / 2
+            upRect = NSRect(x: colX, y: colY, width: colW, height: chevron + chevronGap / 2)
+            downRect = NSRect(x: colX, y: colY + chevron + chevronGap / 2,
+                              width: colW, height: chevron + chevronGap / 2)
+        }
+        return Geometry(size: NSSize(width: max(width, 1), height: max(height, 1)),
+                        items: items, upRect: upRect, downRect: downRect,
+                        showsChevrons: showsChevrons)
+    }
+
+    private func horizontalGeometry() -> Geometry {
+        let glyphFont = NSFont.systemFont(ofSize: fontSize)
+        let numberFont = NSFont.monospacedDigitSystemFont(ofSize: max(11, (fontSize * 0.62).rounded()),
+                                                          weight: .regular)
+        let hintFont = NSFont.systemFont(ofSize: max(10, (fontSize * 0.55).rounded()))
+        let padX: CGFloat = 8
+        // The leading digit already insets the first character. The last character needs the
+        // same air on the rounded end, or the row looks heavier on the right.
+        let padRight: CGFloat = 14
         let padY: CGFloat = 5
         let itemGap = max(10, (fontSize * 0.55).rounded())
         let chipX: CGFloat = max(8, (fontSize * 0.45).rounded())
@@ -613,7 +737,7 @@ private final class CangjieStrip: NSView {
         let chevron = max(8, (fontSize * 0.42).rounded())
         let chevronGap: CGFloat = 1
         if showsChevrons { x += 6 + chevron + 10 }
-        x += padX
+        x += padRight
 
         var upRect = NSRect.zero
         var downRect = NSRect.zero
